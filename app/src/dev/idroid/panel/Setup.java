@@ -144,13 +144,17 @@ final class Setup {
      * Without PAuth, 4.19 has MAP_FIXED_NOREPLACE and ikernel can run without pidfds.
      * Otherwise the kernel needs PAC key control. When CPU features are unknown, use
      * the upstream version as the fallback if the probe fails.
+     *
+     * The floor is 4.14 here: on a non-PAuth CPU ikernel's arm64 uses neither
+     * MAP_FIXED_NOREPLACE nor pidfds (it falls back to plain mmap and rescan), as the
+     * OPPO A72 5G (MT6853, Linux 4.14.186, no paca) runs SpringBoard to the home screen.
      */
     static String kernelMinVersion(Boolean pauth) {
-        return Boolean.FALSE.equals(pauth) ? "4.19" : "5.13";
+        return Boolean.FALSE.equals(pauth) ? "4.14" : "5.13";
     }
 
     static boolean kernelOk(Boolean pauth) {
-        if (Boolean.FALSE.equals(pauth)) return kernelVersionOk(kernelRelease(), 4, 19);
+        if (Boolean.FALSE.equals(pauth)) return kernelVersionOk(kernelRelease(), 4, 14);
         // 5.13+, or a kernel with the prctl backported (Android 5.10 GKI). No key is
         // selected, so this process's key state does not change.
         try {

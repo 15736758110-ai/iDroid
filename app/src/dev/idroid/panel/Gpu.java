@@ -478,6 +478,23 @@ final class Gpu {
                 new File(c.getApplicationInfo().sourceDir), from, to, false, GuestFiles::chmod) > 0;
     }
 
+    /**
+     * Whether this package and root could give the guest a Metal device at all: the host it runs
+     * as a process, the library it loads, and the bundle that root would take. Read before a boot
+     * (PhoneDisplay's AUTO): a package without them draws on the CPU, and a phone drawn on the
+     * CPU fills every pixel of the panel twice over, in the guest and in this app's surface.
+     */
+    static boolean hasHost(Context c, File home) {
+        if (!supportsHost()) return false;
+        if (!new File(c.getApplicationInfo().nativeLibraryDir, HOST).exists()) return false;
+        if (new File(home, "no-gpu").exists()) return false;
+        try (java.io.InputStream in = c.getAssets().open(BUNDLE + "Info.plist")) {
+            return in.read() >= 0;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     /** Whether `log`, from byte `from` on (its first 64 KiB of that), says `what`. */
     private static boolean says(File log, long from, String what) {
         try (RandomAccessFile r = new RandomAccessFile(log, "r")) {

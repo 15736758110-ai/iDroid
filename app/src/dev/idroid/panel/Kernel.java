@@ -80,12 +80,12 @@ final class Kernel {
         PhoneDisplay display = null;
         if (device == Device.PHONE) {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
-            int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
+            int quality = prefs.getInt(PhoneDisplay.SCALE, PhoneDisplay.AUTO);
             // 只在启动时读取一次，保证内核与 GPU 使用同一个分辨率。
             PowerManager power = quality == PhoneDisplay.AUTO ? c.getSystemService(PowerManager.class) : null;
             try {
                 display = new PhoneDisplay(prefs.getInt(PhoneDisplay.WIDTH, 390), quality,
-                        power != null && power.isPowerSaveMode()).effective(extra);
+                        power != null && power.isPowerSaveMode(), Gpu.hasHost(c, home)).effective(extra);
             } catch (IllegalArgumentException e) {
                 return launchFailed(c, boot, "Invalid phone display option", e);
             }

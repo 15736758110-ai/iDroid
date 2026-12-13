@@ -182,7 +182,11 @@ uint64_t now_ms() {
   return static_cast<uint64_t>(ts.tv_sec) * 1000 + static_cast<uint64_t>(ts.tv_nsec) / 1000000;
 }
 
-// Reads the picture into `out` as RGBA. Returns a hash of it, or 0 if there is none.
+// Reads the picture into `out` as RGBA, and says whether it differs from the last one read (1)
+// or is the same as it, or there is none (0). The difference is a memcmp of the two pictures:
+// what this replaces hashed every 8 bytes with a multiply on top of the swizzle, and a phone
+// drawn on the CPU sends up to kMaxFps pictures a second (5 MB at @2x, 11 MB at @3x), so the
+// hash took a share of ikernel's time that the swizzle alone does not.
 uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
   auto lock = g_scanout_lock.load();
   auto unlock = g_scanout_unlock.load();
@@ -190,11 +194,6 @@ uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
   if (!lock || !unlock || !lock(&p)) return 0;
   out->resize(static_cast<size_t>(p.width) * p.height * 4);
   uint8_t* d = out->data();
-  constexpr uint64_t kPrime = 0x100000001b3ull;
-  uint64_t h0 = 0xcbf29ce484222325ull ^ (static_cast<uint64_t>(p.width) << 32 | p.height);
-  uint64_t h1 = 0x9e3779b97f4a7c15ull ^ h0;
-  uint64_t h2 = 0xbf58476d1ce4e5b9ull ^ h1;
-  uint64_t h3 = 0x94d049bb133111ebull ^ h2;
 #ifdef __aarch64__
   const uint8x16_t kSwiz = {2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15};
   const uint8x16_t kAlpha = {0, 0, 0, 0xff, 0, 0, 0, 0xff, 0, 0, 0, 0xff, 0, 0, 0, 0xff};
@@ -210,9 +209,6 @@ uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
           d[c] = v > 0 ? (v >= 1 ? 255 : static_cast<uint8_t>(v * 255 + 0.5f)) : 0;
         }
         d[3] = 0xff;
-        uint32_t px;
-        memcpy(&px, d, 4);
-        h0 = (h0 ^ px) * kPrime;
       }
       continue;
     }
@@ -227,18 +223,9 @@ uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
       vst1q_u8(d + 16, vorrq_u8(vqtbl1q_u8(v1, kSwiz), kAlpha));
       vst1q_u8(d + 32, vorrq_u8(vqtbl1q_u8(v2, kSwiz), kAlpha));
       vst1q_u8(d + 48, vorrq_u8(vqtbl1q_u8(v3, kSwiz), kAlpha));
-      uint64x2_t q0 = veorq_u64(vreinterpretq_u64_u8(v0), vreinterpretq_u64_u8(v2));
-      uint64x2_t q1 = veorq_u64(vreinterpretq_u64_u8(v1), vreinterpretq_u64_u8(v3));
-      h0 = (h0 ^ vgetq_lane_u64(q0, 0)) * kPrime;
-      h1 = (h1 ^ vgetq_lane_u64(q0, 1)) * kPrime;
-      h2 = (h2 ^ vgetq_lane_u64(q1, 0)) * kPrime;
-      h3 = (h3 ^ vgetq_lane_u64(q1, 1)) * kPrime;
     }
 #endif
     for (; x < p.width; ++x, s += 4, d += 4) {
-      uint32_t px;
-      memcpy(&px, s, 4);
-      h0 = (h0 ^ px) * kPrime;
       d[0] = s[2];
       d[1] = s[1];
       d[2] = s[0];
@@ -248,8 +235,12 @@ uint64_t scan(std::vector<uint8_t>* out, uint32_t* width, uint32_t* height) {
   unlock();
   *width = p.width;
   *height = p.height;
-  uint64_t hash = h0 ^ (h1 * 0x9e3779b97f4a7c15ull) ^ (h2 * 0xbf58476d1ce4e5b9ull) ^ (h3 * 0x94d049bb133111ebull);
-  return hash ? hash : 1;
+  // The last picture read, kept between calls and swapped with `out`, so that neither buffer is
+  // copied: the client's next picture goes into the older of the two.
+  static std::vector<uint8_t> last;
+  const bool changed = last.size() != out->size() || memcmp(last.data(), out->data(), out->size()) != 0;
+  if (changed) last.swap(*out);
+  return changed ? 1 : 0;
 }
 
 // One client, on a thread of its own: it gets the picture as it is now, then every change of
@@ -266,7 +257,7 @@ void* serve_client(void* arg) {
   pthread_t reader;
   create_host_thread(&reader, nullptr, touch_main, &client);
   std::vector<uint8_t> out;
-  uint64_t sent_hash = 0, scanned_at = 0;
+  uint64_t scanned_at = 0;
   int sent_power = -1;
   uint32_t sent_sensor_us[kSensors + 1] = {};  // a new client samples nothing
   auto sensor_changed = [&]() {
@@ -312,9 +303,7 @@ void* serve_client(void* arg) {
     if (skip) continue;
     scanned_at = now_ms();
     uint32_t w = 0, h = 0;
-    uint64_t hash = scan(&out, &w, &h);
-    if (!hash || hash == sent_hash) continue;  // nothing to show, or the same picture again
-    sent_hash = hash;
+    if (!scan(&out, &w, &h)) continue;  // nothing to show, or the same picture again
     hdr[0] = kFrameMagic;
     hdr[1] = w;
     hdr[2] = h;

@@ -15,6 +15,7 @@
 #include <cstring>
 #include <vector>
 
+#include "guest_mem.h"
 #include "identity.h"
 #include "log.h"
 #include "maps_reader.h"
@@ -219,11 +220,7 @@ void processor_load(uint32_t* ticks, int count) {
     }
   }
 }
-uint64_t memsize() {
-  struct sysinfo si;
-  sysinfo(&si);
-  return static_cast<uint64_t>(si.totalram) * si.mem_unit;
-}
+uint64_t memsize() { return idroid::guest_mem_total(); }
 
 // HOST_VM_INFO64 reports counts in guest pages (16 KiB), even on 4 KiB hosts.
 uint32_t vm_stats(int32_t* out, uint32_t cap) {
