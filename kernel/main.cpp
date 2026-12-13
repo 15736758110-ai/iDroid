@@ -16,6 +16,7 @@
 #include "battery.h"
 #include "darwin.h"
 #include "gpu.h"
+#include "hostcaps.h"
 #include "hostlink.h"
 #include "identity.h"
 #include "torch.h"
@@ -163,6 +164,9 @@ int main(int argc, char** argv) {
   snprintf(g_exe_path, sizeof g_exe_path, "%s", program);
 
   log_init();
+  // What this host kernel answers, before the first fork: the guide compares release
+  // numbers, which an older kernel on a newer processor makes misleading.
+  hostcaps::probe();
   if (scratch) path::set_shm_parent(scratch);
   path::set_root(root);
   if (display) {
