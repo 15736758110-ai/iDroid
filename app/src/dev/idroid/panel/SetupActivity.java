@@ -296,17 +296,20 @@ public final class SetupActivity extends Activity {
 
         boolean kernel = Setup.kernelOk(cpu.pauth);
         ok &= kernel;
+        boolean kernelExperimental = Setup.kernelExperimental(cpu.pauth);
         String release = Setup.kernelRelease();
         String shortRelease = release.split("-")[0];
         String kernelText;
-        if (kernel)
+        if (kernelExperimental)
+            kernelText = getString(R.string.device_kernel_experimental, shortRelease);
+        else if (kernel)
             kernelText = getString(R.string.device_kernel_ok, shortRelease);
         else if (Boolean.TRUE.equals(cpu.pauth))
             kernelText = getString(R.string.device_kernel_bad_pac);
         else
             kernelText = getString(R.string.device_kernel_bad, shortRelease,
                     Setup.kernelMinVersion(cpu.pauth));
-        item(R.string.device_kernel, kernelText, kernel ? GREEN : RED);
+        item(R.string.device_kernel, kernelText, kernelExperimental ? AMBER : kernel ? GREEN : RED);
 
         memory();
 

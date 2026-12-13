@@ -141,7 +141,10 @@ final class Setup {
     }
 
     /**
-     * Without PAuth, 4.19 has MAP_FIXED_NOREPLACE and ikernel can run without pidfds.
+     * Without PAuth, 4.14 is enough: kernel/mapnoreplace.cpp replaces
+     * MAP_FIXED_NOREPLACE (4.17) by checking /proc/self/maps and then mapping with
+     * MAP_FIXED, and ikernel already runs without pidfds. Between 4.14 and 4.19 that
+     * replacement is what runs, so the guide says so and lets the user go on.
      * Otherwise the kernel needs PAC key control. When CPU features are unknown, use
      * the upstream version as the fallback if the probe fails.
      *
@@ -151,6 +154,12 @@ final class Setup {
      */
     static String kernelMinVersion(Boolean pauth) {
         return Boolean.FALSE.equals(pauth) ? "4.14" : "5.13";
+    }
+
+    /** Below 4.19 the kernel runs on the MAP_FIXED_NOREPLACE replacement: allowed, not supported. */
+    static boolean kernelExperimental(Boolean pauth) {
+        return Boolean.FALSE.equals(pauth) && kernelOk(pauth) &&
+                !kernelVersionOk(kernelRelease(), 4, 19);
     }
 
     static boolean kernelOk(Boolean pauth) {
