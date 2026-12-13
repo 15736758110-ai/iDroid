@@ -16,6 +16,7 @@
 
 #include "identity.h"
 #include "log.h"
+#include "mapnoreplace.h"
 #include "memobj.h"
 #include "shm.h"
 
@@ -145,8 +146,8 @@ void clear_outside_nesting(uint64_t lo, uint64_t hi) {
 
 void reserve_all() {
   if (identity::mac()) g_guest_hi = kGuestHiMac;
-  void* r = mmap(reinterpret_cast<void*>(kGuestLo), g_guest_hi - kGuestLo, PROT_NONE,
-                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+  void* r = map_noreplace(kGuestLo, g_guest_hi - kGuestLo, PROT_NONE,
+                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE);
   if (r != reinterpret_cast<void*>(kGuestLo))
     fatal("cannot reserve the guest range %#llx..%#llx: %s", (unsigned long long)kGuestLo,
           (unsigned long long)g_guest_hi, strerror(errno));
