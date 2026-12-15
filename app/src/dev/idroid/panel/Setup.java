@@ -42,12 +42,7 @@ final class Setup {
     static long storageNeededLocal(Context c) {
         return storageNeededWhole(c) - FirmwareDownload.total(c);
     }
-    /**
-     * Less memory than an 8 GB device reports (part of it is the kernel's and the GPU's):
-     * some 8 GB phones (e.g. Galaxy S23, SM-S911B) report ~6.91 GiB usable to Android, while
-     * 6 GB phones stay below 6 GiB (matching SetupActivity's sold-size rounding).
-     */
-    static final long MEMORY_RECOMMENDED = (6L << 30) + 1;
+
     /** The processor's features ikernel needs (README): LSE atomics. */
     private static final String[] CPU_REQUIRED = {"atomics"};
     /** Those it can do without: rewritten in the shared cache, the rest done in software. */
@@ -146,16 +141,29 @@ final class Setup {
     }
 
     /**
-     * Without PAuth, 4.19 has MAP_FIXED_NOREPLACE and ikernel can run without pidfds.
+     * Without PAuth, 4.14 is enough: kernel/mapnoreplace.cpp replaces
+     * MAP_FIXED_NOREPLACE (4.17) by checking /proc/self/maps and then mapping with
+     * MAP_FIXED, and ikernel already runs without pidfds. Between 4.14 and 4.19 that
+     * replacement is what runs, so the guide says so and lets the user go on.
      * Otherwise the kernel needs PAC key control. When CPU features are unknown, use
      * the upstream version as the fallback if the probe fails.
+     *
+     * The floor is 4.14 here: on a non-PAuth CPU ikernel's arm64 uses neither
+     * MAP_FIXED_NOREPLACE nor pidfds (it falls back to plain mmap and rescan), as the
+     * OPPO A72 5G (MT6853, Linux 4.14.186, no paca) runs SpringBoard to the home screen.
      */
     static String kernelMinVersion(Boolean pauth) {
-        return Boolean.FALSE.equals(pauth) ? "4.19" : "5.13";
+        return Boolean.FALSE.equals(pauth) ? "4.14" : "5.13";
+    }
+
+    /** Below 4.19 the kernel runs on the MAP_FIXED_NOREPLACE replacement: allowed, not supported. */
+    static boolean kernelExperimental(Boolean pauth) {
+        return Boolean.FALSE.equals(pauth) && kernelOk(pauth) &&
+                !kernelVersionOk(kernelRelease(), 4, 19);
     }
 
     static boolean kernelOk(Boolean pauth) {
-        if (Boolean.FALSE.equals(pauth)) return kernelVersionOk(kernelRelease(), 4, 19);
+        if (Boolean.FALSE.equals(pauth)) return kernelVersionOk(kernelRelease(), 4, 14);
         // 5.13+, or a kernel with the prctl backported (Android 5.10 GKI). No key is
         // selected, so this process's key state does not change.
         try {
